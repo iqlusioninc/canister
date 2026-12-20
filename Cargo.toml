@@ -1,6 +1,6 @@
 [package]
 name = "canister"
-version = "0.2.0-pre"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Generate Google Compute Engine metadata for single-container VMs and migrate Konlet deployments"
