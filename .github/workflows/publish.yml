@@ -1,11 +1,101 @@
-name: Publish to crates.io
+name: Publish Canister
 
 on:
   push:
     tags: ["v*"]
+  # Exercise packaging changes before tagging, without publishing anything.
+  pull_request:
+    paths: [".github/workflows/publish.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
+  build:
+    if: ${{ !github.event.deleted }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check crate version
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "canister") | .version')
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            echo "Checking $GITHUB_REF_NAME against v$version"
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          # Debian sorts ~pre before the corresponding stable version.
+          version=${version%%+*}
+          echo "DEB_VERSION=${version/-/\~}-1" >> "$GITHUB_ENV"
+
+      - name: Build and verify static Linux binary
+        run: |
+          rustup target add "$TARGET"
+          cargo build --locked --release --target "$TARGET"
+          binary="target/$TARGET/release/canister"
+          elf=$(readelf --program-headers --dynamic "$binary")
+          if grep -Eq 'INTERP|NEEDED' <<< "$elf"; then
+            echo "Unexpected dynamic linker or shared library in $binary" >&2
+            exit 1
+          fi
+          install -Dm755 "$binary" "dist/canister-$TARGET"
+
+      - name: Build Debian package
+        run: |
+          install -Dm755 "dist/canister-$TARGET" pkg/usr/bin/canister
+          install -Dm644 README.md pkg/usr/share/doc/canister/README.md
+          install -Dm644 LICENSE pkg/usr/share/doc/canister/copyright
+          mkdir pkg/DEBIAN
+          cat > pkg/DEBIAN/control <<EOF
+          Package: canister
+          Version: $DEB_VERSION
+          Architecture: $ARCH
+          Maintainer: Tony Arcieri <tony@iqlusion.io>
+          Section: utils
+          Priority: optional
+          Homepage: https://github.com/iqlusioninc/canister
+          Description: Generate Google Compute Engine metadata for single-container VMs
+           Convert Konlet declarations and metadata exports into cloud-init
+           configuration and container image references offline.
+          EOF
+          dpkg-deb --build --root-owner-group pkg "dist/canister-debian13-$ARCH.deb"
+
+      - name: Install and test on Debian 13
+        run: |
+          docker run --rm --network none -v "$PWD/dist:/dist:ro" debian:13-slim sh -ec '
+            dpkg -i /dist/*.deb >&2
+            cmp /usr/bin/canister /dist/canister-*-unknown-linux-musl
+            canister render
+          ' | diff -u canister-user-data.yaml -
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
   publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
     runs-on: ubuntu-latest
     environment: publish
     permissions:
@@ -16,13 +106,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check crate version
-        shell: bash
+      - &verify-tag
+        name: Verify the tag still points to the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(cargo metadata --locked --no-deps --format-version 1 |
-            jq -er '.packages[] | select(.name == "canister") | .version')
-          echo "Checking $GITHUB_REF_NAME against v$version"
-          test "$GITHUB_REF_NAME" = "v$version"
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)
+          test "$commit" = "$GITHUB_SHA"
 
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
@@ -31,3 +121,39 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: dist
+
+      # A retry of this job can run long after the crate was published.
+      - *verify-tag
+
+      - name: Create GitHub Release
+        working-directory: dist
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=(
+            canister-x86_64-unknown-linux-musl
+            canister-aarch64-unknown-linux-musl
+            canister-debian13-amd64.deb
+            canister-debian13-arm64.deb
+          )
+          sha256sum "${assets[@]}" > SHA256SUMS
+
+          prerelease=false
+          if [[ ${GITHUB_REF_NAME%%+*} == *-* ]]; then
+            prerelease=true
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --prerelease="$prerelease" "${assets[@]}" SHA256SUMS
