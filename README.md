@@ -72,9 +72,23 @@ preserve `google-logging-enabled=true` and the appropriate log-writer access.
 ## Convert existing deployments
 
 The ready-to-paste YAML covers the image-only case. To carry over a
-Konlet deployment's arguments, environment, or volumes, build the offline
-CLI from a checkout of this repository with Rust 1.88 or later on macOS
-or Linux. Only the two generated metadata values go on the VM.
+Konlet deployment's arguments, environment, or volumes, run the offline
+CLI on your workstation. Only the two generated metadata values go on the VM.
+
+On Debian 13, download `SHA256SUMS` and the `.deb` for your architecture
+from the same [GitHub Release][releases]. In the download directory, run
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install "./canister-debian13-$(dpkg --print-architecture).deb"
+canister render
+```
+
+Each release also includes standalone static Linux binaries for x86_64
+and ARM64. Verify the download with the same checksum command, then use
+`chmod +x` on the binary. The examples below build from source with Rust
+1.88 or later on macOS or Linux. If you installed the package, skip
+`cargo build` and use `canister` in place of `./target/release/canister`.
 
 Canister 0.1 deployed binaries directly on the host. The 0.2 CLI replaces
 the old `deploy` and `run` commands. It reads Konlet declarations and
@@ -193,7 +207,15 @@ Configure the `canister` crate's GitHub trusted publisher with repository
 `iqlusioninc/canister`, workflow `publish.yml`, and environment `publish`.
 Push a tag matching `v` followed by the exact version in `Cargo.toml`,
 including any prerelease suffix. The [publish workflow][publish] checks
-the tag before requesting a short-lived crates.io token.
+the tag, builds both musl binaries, and tests each package on Debian 13
+before requesting a short-lived crates.io token. Pull requests that change
+the workflow run only the build and package checks.
+
+Once `cargo publish --locked` succeeds, a separate job creates the GitHub
+Release with both binaries, both packages, and `SHA256SUMS`. A tag such as
+`v0.2.0-pre` produces a GitHub prerelease and Debian version `0.2.0~pre-1`.
+If only the release job fails, re-run the failed job to reuse the tested
+artifacts without publishing the crate again.
 
 ## References
 
@@ -231,3 +253,4 @@ limitations under the License.
 [rustc-badge]: https://img.shields.io/badge/rustc-1.88+-blue.svg
 [user-data]: https://github.com/iqlusioninc/canister/blob/main/canister-user-data.yaml
 [publish]: https://github.com/iqlusioninc/canister/blob/main/.github/workflows/publish.yml
+[releases]: https://github.com/iqlusioninc/canister/releases
