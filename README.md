@@ -1,5 +1,11 @@
 # canister 🛢️ <a href="https://www.iqlusion.io"><img src="https://storage.googleapis.com/iqlusion-production-web/img/logo/iqlusion-rings-sm.png" alt="iqlusion" width="32" height="32"></a>
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
+[![Apache-2.0 license][license-badge]][license]
+![Rust 1.88 or later][rustc-badge]
+
 Run one container per VM on Google's stock Container-Optimized OS (COS).
 Put the boot configuration and the Docker image in two separate instance
 template metadata fields. Changing the image takes one edit in a new template.
@@ -18,7 +24,7 @@ or nested virtualization. The Rust converter runs on your workstation.
 
    | Key | Value |
    | --- | --- |
-   | `user-data` | Contents of [canister-user-data.yaml](canister-user-data.yaml) |
+   | `user-data` | Contents of [canister-user-data.yaml][user-data] |
    | `canister-image` | `docker.io/library/nginx:alpine` for a disposable test, or your image reference |
 
 3. Remove any `gce-container-declaration` from the new template. If you
@@ -65,12 +71,14 @@ preserve `google-logging-enabled=true` and the appropriate log-writer access.
 
 ## Convert existing deployments
 
-The ready-to-paste YAML covers the ordinary image-only case. To carry over
-custom arguments, environment, or volumes, build the offline CLI with Rust
-1.88 or later on a Mac or Linux workstation. The distribution archive also
-includes a prebuilt `bin/canister-linux-x86_64` for Linux with glibc 2.34
-or later and libgcc. You can substitute that path for
-`./target/release/canister` in the examples. Neither binary goes on the VM.
+The ready-to-paste YAML covers the image-only case. To carry over a
+Konlet deployment's arguments, environment, or volumes, build the offline
+CLI from a checkout of this repository with Rust 1.88 or later on macOS
+or Linux. Only the two generated metadata values go on the VM.
+
+Canister 0.1 deployed binaries directly on the host. The 0.2 CLI replaces
+the old `deploy` and `run` commands. It reads Konlet declarations and
+metadata exports. It cannot import an old `canister.toml` file.
 
 ```sh
 cargo build --locked --release
@@ -179,6 +187,14 @@ The offline converter uses the deprecated `serde_yaml` 0.9 release locked
 in Cargo.lock. Use it on your own exports. The ready-to-paste configuration
 has no runtime dependency on that crate.
 
+## Publishing
+
+Configure the `canister` crate's GitHub trusted publisher with repository
+`iqlusioninc/canister`, workflow `publish.yml`, and environment `publish`.
+Push a tag matching `v` followed by the exact version in `Cargo.toml`,
+including any prerelease suffix. The [publish workflow][publish] checks
+the tag before requesting a short-lived crates.io token.
+
 ## References
 
 - [Google's container migration guide](https://docs.cloud.google.com/compute/docs/containers/migrate-containers)
@@ -203,3 +219,15 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+[crate-badge]: https://img.shields.io/crates/v/canister?logo=rust
+[crate]: https://crates.io/crates/canister
+[docs-badge]: https://img.shields.io/docsrs/canister
+[docs]: https://docs.rs/canister/
+[ci-badge]: https://github.com/iqlusioninc/canister/actions/workflows/ci.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/iqlusioninc/canister/actions/workflows/ci.yml
+[license-badge]: https://img.shields.io/badge/license-Apache--2.0-blue.svg
+[license]: https://github.com/iqlusioninc/canister/blob/main/LICENSE
+[rustc-badge]: https://img.shields.io/badge/rustc-1.88+-blue.svg
+[user-data]: https://github.com/iqlusioninc/canister/blob/main/canister-user-data.yaml
+[publish]: https://github.com/iqlusioninc/canister/blob/main/.github/workflows/publish.yml
