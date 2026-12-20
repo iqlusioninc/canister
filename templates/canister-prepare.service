@@ -1,0 +1,19 @@
+[Unit]
+Description=Resolve canister-image and prepare the workload
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=canister
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/canister
+Environment=HOME=/run/canister
+UMask=0077
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=15s
+ExecStart=/bin/bash /etc/canister/prepare.sh
+ExecStartPost=systemctl --no-block start canister.service

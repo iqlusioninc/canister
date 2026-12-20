@@ -1,41 +1,27 @@
 [package]
-name        = "canister"
-edition     = "2021"
-rust-version = "1.69"
-description = "Deploy binaries from Google Container Registry (gcr.io)"
-version     = "0.3.0"
-authors     = ["Tony Arcieri <tony@iqlusion.io>", "Shella Stephens <shella@iqlusion.io>"]
-license     = "Apache-2.0"
-homepage    = "https://github.com/iqlusioninc/canister"
-readme      = "README.md"
-categories  = ["command-line-utilities"]
-keywords    = ["container", "devops", "docker", "deployment", "systemd"]
+name = "canister"
+version = "0.2.0-pre"
+edition = "2024"
+rust-version = "1.88"
+description = "Generate portable GCE container startup configuration from a Konlet deployment"
+authors = ["Tony Arcieri <tony@iqlusion.io>", "Shella Stephens <shella@iqlusion.io>"]
+license = "Apache-2.0"
+homepage = "https://github.com/iqlusioninc/canister"
+categories = ["command-line-utilities"]
+keywords = ["container", "devops", "docker", "deployment", "systemd"]
 
 [dependencies]
-clap = "4"
-hex = "0.4"
-hyper = "1.4"
-percent-encoding = "2"
-libflate = "2.1"
-log = "0.4"
-os_pipe = "1.2"
-reqwest = "0.9"
-thiserror = "1"
-serde = { version = "1", features = ["serde_derive"] }
-serde_json = "1"
-subtle-encoding = "0.5"
-sha2 = "0.10"
-tar = "0.4"
-walkdir = "2"
-
-[package.metadata.rpm.cargo]
-buildflags = ["--release"]
-
-[package.metadata.rpm.targets]
-canister = { path = "/usr/bin/canister" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
 
 [dev-dependencies]
-once_cell = "1"
+tempfile = "3"
 
-[dependencies.abscissa_core]
-version = "0.7"
+[profile.release]
+opt-level = "s"
+strip = true
+lto = "thin"
+
+[lints.rust]
+unsafe_code = "forbid"
