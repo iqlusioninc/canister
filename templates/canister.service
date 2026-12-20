@@ -1,0 +1,14 @@
+[Unit]
+Description=Canister container
+Requires=canister-prepare.service
+After=canister-prepare.service docker.service
+PartOf=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Environment=HOME=/run/canister
+EnvironmentFile=/run/canister/container.env
+ExecStart=/usr/bin/docker start --attach ${CANISTER_ID}
+ExecStop=-/usr/bin/docker stop -t 30 ${CANISTER_ID}
+TimeoutStopSec=45s
+RestartSec=5s

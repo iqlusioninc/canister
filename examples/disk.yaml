@@ -1,0 +1,16 @@
+spec:
+  containers:
+  - name: archive
+    image: docker.io/library/busybox:1.37
+    command: [/bin/ls]
+    args: ['-l', /archive]
+    volumeMounts:
+    - name: records
+      mountPath: /archive
+      readOnly: true
+  volumes:
+  - name: records
+    gcePersistentDisk:
+      pdName: records
+      fsType: ext4
+  restartPolicy: Never

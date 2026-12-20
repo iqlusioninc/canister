@@ -1,0 +1,110 @@
+#cloud-config
+# Canister. Set the separate instance metadata key canister-image.
+write_files:
+- path: /etc/canister/prepare.sh
+  permissions: '0600'
+  content: |
+    #!/bin/bash
+    # Called once per boot in the private /run/canister directory.
+    set -euo pipefail
+    export LC_ALL=C
+
+    status=$(curl -fsS --noproxy '*' --connect-timeout 3 --max-time 15 \
+        --max-filesize 4096 -H 'Metadata-Flavor: Google' -D headers -o reference \
+        -w '%{http_code}' http://169.254.169.254/computeMetadata/v1/instance/attributes/canister-image)
+    test "$status" = 200 && grep -Eiq '^metadata-flavor:[[:space:]]*Google[[:space:]]*$' headers || {
+        echo 'canister: invalid metadata response' >&2
+        exit 1
+    }
+
+    # One reference, optionally terminated by a newline. Never source metadata.
+    # read -d '' succeeds on a NUL. Only EOF is a valid terminator here.
+    if IFS= read -r -d '' image <reference; then
+        echo 'canister: unexpected NUL in image reference' >&2
+        exit 1
+    fi
+    image=${image%$'\n'}
+    if ! [[ "$image" =~ ^[a-zA-Z0-9[]([][a-zA-Z0-9._:/-]*)(@sha256:[a-f0-9]{64})?$ ]]; then
+        echo 'canister: canister-image must contain one Docker image reference' >&2
+        exit 1
+    fi
+
+    # Only select the COS service-account helper for Google registry hosts.
+    registry=${image%%/*}
+    if [[ "$image" == */* && "$registry" =~ ^(gcr\.io|[a-z0-9-]+\.gcr\.io|[a-z0-9-]+-docker\.pkg\.dev)$ ]]; then
+        docker-credential-gcr configure-docker --registries "$registry"
+    fi
+    docker pull "$image"
+
+    # A failed pull leaves the previous container intact. Only remove our own
+    # stopped container, without force. Docker rejects any other name collision.
+    previous=$(docker container ls --all --quiet --no-trunc --filter 'name=^/canister$' \
+        --filter 'label=io.iqlusion.canister=1')
+    if [[ -n "$previous" ]]; then
+        docker container rm "$previous"
+    fi
+
+    # The only variable argument is the validated image.
+    id=$(docker \
+        'create' \
+        '--name=canister' \
+        '--label=io.iqlusion.canister=1' \
+        '--label=io.iqlusion.canister.source=canister' \
+        '--network=host' \
+        '--restart=no' \
+        '--pull=never' \
+        '--log-driver=json-file' \
+        '--log-opt=max-size=500m' \
+        '--log-opt=max-file=3' \
+        "$image")
+    [[ "$id" =~ ^[a-f0-9]{64}$ ]]
+    printf 'CANISTER_ID=%s\n' "$id" >container.env
+- path: /etc/systemd/system/canister-prepare.service
+  permissions: '0644'
+  content: |
+    [Unit]
+    Description=Resolve canister-image and prepare the workload
+    Wants=network-online.target docker.service
+    After=network-online.target docker.service
+    StartLimitIntervalSec=0
+
+    [Service]
+    Type=oneshot
+    RemainAfterExit=yes
+    RuntimeDirectory=canister
+    RuntimeDirectoryMode=0700
+    WorkingDirectory=/run/canister
+    Environment=HOME=/run/canister
+    UMask=0077
+    TimeoutStartSec=15min
+    Restart=on-failure
+    RestartSec=15s
+    ExecStart=/bin/bash /etc/canister/prepare.sh
+    ExecStartPost=systemctl --no-block start canister.service
+- path: /etc/systemd/system/canister.service
+  permissions: '0644'
+  content: |
+    [Unit]
+    Description=Canister container
+    Requires=canister-prepare.service
+    After=canister-prepare.service docker.service
+    PartOf=docker.service
+    StartLimitIntervalSec=0
+
+    [Service]
+    Environment=HOME=/run/canister
+    EnvironmentFile=/run/canister/container.env
+    ExecStart=/usr/bin/docker start --attach ${CANISTER_ID}
+    ExecStop=-/usr/bin/docker stop -t 30 ${CANISTER_ID}
+    TimeoutStopSec=45s
+    RestartSec=5s
+    Restart=always
+runcmd:
+# Optional COS IPv4 ingress. Adjust the port and uncomment the next line.
+# - [/sbin/iptables, -A, INPUT, -p, tcp, --dport, '8080', -j, ACCEPT]
+- - systemctl
+  - daemon-reload
+- - systemctl
+  - start
+  - --no-block
+  - canister-prepare.service
