@@ -3,12 +3,13 @@ name = "canister"
 version = "0.2.0-pre"
 edition = "2024"
 rust-version = "1.88"
-description = "Generate portable GCE container startup configuration from a Konlet deployment"
+description = "Generate Google Compute Engine metadata for single-container VMs and migrate Konlet deployments"
 authors = ["Tony Arcieri <tony@iqlusion.io>", "Shella Stephens <shella@iqlusion.io>"]
 license = "Apache-2.0"
-homepage = "https://github.com/iqlusioninc/canister"
+repository = "https://github.com/iqlusioninc/canister"
 categories = ["command-line-utilities"]
-keywords = ["container", "devops", "docker", "deployment", "systemd"]
+keywords = ["container", "docker", "gce", "cloud-init", "systemd"]
+exclude = ["/.github", "/.gitignore"]
 
 [dependencies]
 anyhow = "1"
